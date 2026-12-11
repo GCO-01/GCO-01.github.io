@@ -1,6 +1,5 @@
 import { useRef, useEffect, useLayoutEffect } from 'react';
 import { GoalTile } from './GoalTile';
-import { INTAKE_PATTERNS, intakeForPattern } from '../../data/calculadora';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import styles from './Calculadora.module.css';
 
@@ -14,28 +13,15 @@ const AGE_RANGE_OPTS = [
   { id: '65+',   label: '65+' },
 ];
 
-const GENDER_OPTS = [
-  { id: 'male',   label: 'Hombre' },
-  { id: 'female', label: 'Mujer' },
-  { id: 'other',  label: 'Otro' },
-];
-
 const TRAINING_OPTS = [
-  { id: 'strength_high', label: '3+ / sem' },
-  { id: 'strength_some', label: '1–2 / sem' },
-  { id: 'none',          label: 'No entreno' },
-];
-
-const ACTIVITY_OPTS = [
-  { id: 'sedentary',   label: 'Sedentario' },
-  { id: 'moderate',    label: 'Moderado' },
-  { id: 'very_active', label: 'Muy activo' },
+  { id: 'none',          label: 'Todavía no' },
+  { id: 'strength_some', label: '1–2 veces / sem' },
+  { id: 'strength_high', label: '3+ veces / sem' },
 ];
 
 const STEPS = [
-  { kicker: 'Paso 1 de 3', title: 'Tu objetivo' },
-  { kicker: 'Paso 2 de 3', title: 'Tu perfil' },
-  { kicker: 'Paso 3 de 3', title: 'Tu base actual' },
+  { kicker: 'Paso 1 de 2', title: '¿Qué quieres lograr?' },
+  { kicker: 'Paso 2 de 2', title: 'Un poco sobre ti' },
 ];
 
 // Fuente única del conteo de pasos (la página deriva su LAST_STEP de acá).
@@ -72,15 +58,9 @@ function ChipGroup({ label, options, value, onSelect }) {
 
 export function isStepValid(step, formData) {
   if (step === 0) return !!formData.goal;
-  // Paso "Perfil": peso + edad + género + entrenamiento + actividad, todo junto.
   if (step === 1) {
-    return (
-      formData.weight > 0 && formData.target > 0 && formData.height > 0 &&
-      !!formData.age_range && !!formData.gender &&
-      !!formData.training && !!formData.activity
-    );
+    return formData.weight > 0 && formData.target > 0 && !!formData.age_range && !!formData.training;
   }
-  if (step === 2) return !!formData.intakePattern && formData.currentIntake > 0;
   return false;
 }
 
@@ -90,6 +70,12 @@ export function CalcForm({ step, formData, onChange, onNext, onBack }) {
   const titleRef = useRef(null);
 
   const set = (key, val) => onChange({ ...formData, [key]: val });
+  // El peso que buscas sigue al peso actual hasta que el usuario lo mueve.
+  const setWeight = w =>
+    onChange({ ...formData, weight: w, target: formData.targetTouched ? formData.target : w });
+  const setTarget = t => onChange({ ...formData, target: t, targetTouched: true });
+  // Mantener no usa el peso objetivo en el cálculo → no lo preguntamos.
+  const asksTarget = formData.goal !== 'maintain';
   const valid = isStepValid(step, formData);
   const meta = STEPS[step];
 
@@ -141,24 +127,24 @@ export function CalcForm({ step, formData, onChange, onNext, onBack }) {
 
         {/* ── Paso 1: Objetivo ── */}
         {step === 0 && (
-          <div data-card className={styles.calcCard}>
-            <p className={styles.calcCardLbl}>Elige tu meta</p>
+          <div data-card className={`${styles.calcCard} ${styles.vgFlat}`}>
             <div className={styles.calcGoalGrid} role="radiogroup" aria-label="Objetivo">
               {['muscle', 'recomp', 'lose', 'maintain'].map(id => (
                 <GoalTile key={id} id={id} active={formData.goal === id} onSelect={g => set('goal', g)} />
               ))}
             </div>
+            <p className={styles.calcFieldHint}>Puedes cambiarlo cuando quieras.</p>
           </div>
         )}
 
-        {/* ── Paso 2 · Perfil: peso + altura (en desktop ocupa el ancho completo del grid) ── */}
+        {/* ── Paso 2: Sobre ti ── */}
         {step === 1 && (
-          <div data-card className={`${styles.calcCard} ${styles.calcFormPesoCard}`}>
-            <p className={styles.calcCardLbl}>Peso y altura</p>
+          <div data-card className={`${styles.calcCard} ${styles.calcFormPesoCard} ${styles.vgFlat}`}>
+            <p className={styles.calcCardLbl}>Tu peso</p>
 
             <div className={styles.calcWeightGroup}>
               <div className={styles.calcWeightRow}>
-                <span className={styles.calcWeightLbl}>Peso actual</span>
+                <span className={styles.calcWeightLbl}>Hoy</span>
                 <span className={styles.calcWeightVal}>
                   {formData.weight}<span> kg</span>
                 </span>
@@ -168,146 +154,62 @@ export function CalcForm({ step, formData, onChange, onNext, onBack }) {
                 className={styles.calcSlider}
                 aria-label="Peso actual en kilogramos"
                 style={{ '--pct': sliderPct(formData.weight, 35, 180) }}
-                onChange={e => set('weight', Number(e.target.value))}
+                onChange={e => setWeight(Number(e.target.value))}
               />
             </div>
 
-            <div className={styles.calcWeightGroup}>
-              <div className={styles.calcWeightRow}>
-                <span className={styles.calcWeightLbl}>Peso objetivo</span>
-                <span className={styles.calcWeightVal}>
-                  {formData.target}<span> kg</span>
-                </span>
+            {asksTarget && (
+              <div className={styles.calcWeightGroup}>
+                <div className={styles.calcWeightRow}>
+                  <span className={styles.calcWeightLbl}>El que buscas <small>(opcional)</small></span>
+                  <span className={styles.calcWeightVal}>
+                    {formData.target}<span> kg</span>
+                  </span>
+                </div>
+                <input
+                  type="range" min={35} max={180} value={formData.target}
+                  className={styles.calcSlider}
+                  aria-label="Peso que buscas en kilogramos"
+                  style={{ '--pct': sliderPct(formData.target, 35, 180) }}
+                  onChange={e => setTarget(Number(e.target.value))}
+                />
               </div>
-              <input
-                type="range" min={35} max={180} value={formData.target}
-                className={styles.calcSlider}
-                aria-label="Peso objetivo en kilogramos"
-                style={{ '--pct': sliderPct(formData.target, 35, 180) }}
-                onChange={e => set('target', Number(e.target.value))}
-              />
-            </div>
-
-            <div className={styles.calcWeightGroup}>
-              <div className={styles.calcWeightRow}>
-                <span className={styles.calcWeightLbl}>Altura</span>
-                <span className={styles.calcWeightVal}>
-                  {formData.height}<span> cm</span>
-                </span>
-              </div>
-              <input
-                type="range" min={140} max={210} value={formData.height}
-                className={styles.calcSlider}
-                aria-label="Altura en centímetros"
-                style={{ '--pct': sliderPct(formData.height, 140, 210) }}
-                onChange={e => set('height', Number(e.target.value))}
-              />
-            </div>
+            )}
 
             <p className={styles.calcFieldHint}>
-              La altura se usa para estimar tus calorías en el prompt de tu coach IA.
+              Calculamos sobre el peso que quieres sostener: la grasa no necesita proteína.
             </p>
           </div>
         )}
 
-        {/* ── Paso 2 · Perfil: edad + género ── */}
         {step === 1 && (
           <>
-            <div data-card className={styles.calcCard}>
-              <p className={styles.calcCardLbl}>Edad</p>
+            <div data-card className={`${styles.calcCard} ${styles.vgFlat}`}>
+              <p className={styles.calcCardLbl}>Tu edad</p>
               <ChipGroup
                 label="Edad"
                 options={AGE_RANGE_OPTS}
                 value={formData.age_range}
                 onSelect={setAgeRange}
               />
+              <p className={styles.calcFieldHint}>
+                Desde los 65, el músculo pide un poco más.
+              </p>
             </div>
 
-            <div data-card className={styles.calcCard}>
-              <p className={styles.calcCardLbl}>Género</p>
-              <ChipGroup
-                label="Género"
-                options={GENDER_OPTS}
-                value={formData.gender}
-                onSelect={g => set('gender', g)}
-              />
-              <p className={styles.calcFieldHint}>Nos ayuda a conocerte, no cambia tu dosis.</p>
-            </div>
-          </>
-        )}
-
-        {/* ── Paso 2 · Perfil: entrenamiento + actividad ── */}
-        {step === 1 && (
-          <>
-            <div data-card className={styles.calcCard}>
-              <p className={styles.calcCardLbl}>Entrenamiento de fuerza</p>
+            <div data-card className={`${styles.calcCard} ${styles.vgFlat}`}>
+              <p className={styles.calcCardLbl}>¿Haces ejercicios de fuerza?</p>
               <ChipGroup
                 label="Entrenamiento de fuerza"
                 options={TRAINING_OPTS}
                 value={formData.training}
                 onSelect={t => set('training', t)}
               />
-            </div>
-
-            <div data-card className={styles.calcCard}>
-              <p className={styles.calcCardLbl}>Actividad general</p>
-              <ChipGroup
-                label="Actividad general"
-                options={ACTIVITY_OPTS}
-                value={formData.activity}
-                onSelect={a => set('activity', a)}
-              />
-              <p className={styles.calcFieldHint}>La actividad no cambia tu dosis.</p>
+              <p className={styles.calcFieldHint}>
+                Pesas, calistenia o bandas.
+              </p>
             </div>
           </>
-        )}
-
-        {/* ── Paso 3: Base (patrón de ingesta + ingesta actual) ── */}
-        {step === 2 && (
-          <div data-card className={styles.calcCard}>
-            <p className={styles.calcCardLbl}>¿Cómo comes hoy?</p>
-            <div className={styles.calcPatternGrid} role="radiogroup" aria-label="Patrón de ingesta">
-              {INTAKE_PATTERNS.map(p => {
-                const patternGrams = intakeForPattern(p);
-                const active = formData.intakePattern === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    aria-pressed={active}
-                    className={styles.calcPatternCard}
-                    onClick={() => {
-                      const next = { ...formData, intakePattern: p.id };
-                      next.currentIntake = patternGrams ?? 0;
-                      onChange(next);
-                    }}
-                  >
-                    <span className={styles.calcPatternEmoji}>{p.emoji}</span>
-                    <span className={styles.calcPatternTitle}>{p.title}</span>
-                    <span className={styles.calcPatternSub}>{p.sub}</span>
-                    {patternGrams !== null && (
-                      <span className={styles.calcPatternGrams}>~{patternGrams} g/día</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {formData.intakePattern === 'custom' && (
-              <div className={styles.calcField}>
-                <label htmlFor="calc-intake">Gramos de proteína por día</label>
-                <input
-                  id="calc-intake"
-                  type="number" min={0} max={400} inputMode="numeric"
-                  value={formData.currentIntake || ''}
-                  placeholder="0"
-                  onChange={e => set('currentIntake', Math.max(0, Number(e.target.value)))}
-                />
-              </div>
-            )}
-          </div>
         )}
       </div>
 
@@ -341,7 +243,7 @@ export function CalcForm({ step, formData, onChange, onNext, onBack }) {
           disabled={!valid}
           onClick={onNext}
         >
-          {step < LAST_STEP ? 'Continuar' : 'Confirmar'} <span aria-hidden="true">→</span>
+          {step < LAST_STEP ? 'Continuar' : 'Ver mi número'} <span aria-hidden="true">→</span>
         </button>
       </div>
     </div>

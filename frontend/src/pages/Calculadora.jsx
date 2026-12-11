@@ -1,25 +1,20 @@
 import { useState } from 'react';
-import { computeProtein, buildMealPlan } from '../data/calculadora';
+import { computeProtein } from '../data/calculadora';
 import { CalcIntro } from '../components/calculadora/CalcIntro';
 import { CalcForm, STEP_COUNT } from '../components/calculadora/CalcForm';
 import { CalcResult } from '../components/calculadora/CalcResult';
-import { CalcUnlocked } from '../components/calculadora/CalcUnlocked';
 import styles from '../components/calculadora/Calculadora.module.css';
 import { scrollToTop } from '../lib/scroll';
 import { captureLead } from '../lib/leads';
 
 const DEFAULT_STATE = {
   goal: '',
-  weight: 75,
-  target: 78,
-  height: 170,          // cm — para estimar calorías (Mifflin-St Jeor) en el prompt del coach
-  age: 'under65',       // derivado de age_range → preserva el cálculo (computeProtein lee age)
-  age_range: '',        // rango granular seleccionado por el usuario (segmentación)
-  gender: '',           // segmentación demográfica; no afecta la dosis
+  weight: 70,
+  target: 70,
+  targetTouched: false, // el peso que buscas sigue al actual hasta que el usuario lo mueve
+  age: 'under65',       // derivado de age_range → lo lee computeProtein
+  age_range: '',
   training: '',
-  activity: '',
-  intakePattern: '',
-  currentIntake: 0,
 };
 
 const LAST_STEP = STEP_COUNT - 1; // se deriva del conteo real de pasos del form
@@ -28,10 +23,8 @@ export function Calculadora() {
   const [phase, setPhase] = useState('intro');
   const [step, setStep]   = useState(0);
   const [formData, setFormData] = useState(DEFAULT_STATE);
-  const [user, setUser]   = useState({ name: '', email: '' });
 
-  const result = phase !== 'intro' ? computeProtein(formData) : null;
-  const plan   = result ? buildMealPlan({ grams: result.grams }) : null;
+  const result = phase === 'result' ? computeProtein(formData) : null;
 
   const goPhase = p => { setPhase(p); scrollToTop(); };
 
@@ -53,25 +46,18 @@ export function Calculadora() {
     }
   };
 
-  const handleUnlock = ({ name, email }) => {
-    setUser({ name, email });
-    // T1.8 — captura no bloqueante; no esperamos respuesta para avanzar de fase.
-    if (result) {
-      captureLead({
-        name,
-        email,
-        grams: result.grams,
-        gap: result.gap,
-        goal: formData.goal,
-        age: formData.age,
-        age_range: formData.age_range,
-        gender: formData.gender,
-        training: formData.training,
-        activity: formData.activity,
-        client_ts: new Date().toISOString(),
-      });
-    }
-    goPhase('unlocked');
+  // Captura no bloqueante y OPCIONAL: el resultado nunca depende del email.
+  const handleLead = ({ name, email }) => {
+    captureLead({
+      name,
+      email,
+      grams: result.grams,
+      goal: formData.goal,
+      age: formData.age,
+      age_range: formData.age_range,
+      training: formData.training,
+      client_ts: new Date().toISOString(),
+    });
   };
 
   return (
@@ -89,10 +75,12 @@ export function Calculadora() {
         />
       )}
       {phase === 'result' && result && (
-        <CalcResult result={result} onUnlock={handleUnlock} />
-      )}
-      {phase === 'unlocked' && result && plan && (
-        <CalcUnlocked user={user} result={result} plan={plan} formData={formData} />
+        <CalcResult
+          result={result}
+          formData={formData}
+          onLead={handleLead}
+          onRestart={() => { setStep(0); goPhase('form'); }}
+        />
       )}
     </div>
   );

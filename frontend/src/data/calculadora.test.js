@@ -1,9 +1,7 @@
 import {
   computeProtein,
-  computeCalories,
-  buildMealPlan,
-  buildCoachPrompt,
-  intakeForPattern,
+  explainProtein,
+  buildLearnToEatPrompt,
   selectCitation,
   CITATIONS,
 } from './calculadora';
@@ -94,18 +92,6 @@ test('gap nunca es negativo', () => {
   expect(computeProtein({ ...base, currentIntake: 300 }).gap).toBe(0);
 });
 
-test('T1.6: intakeForPattern devuelve gramos absolutos anclados a ELANS', () => {
-  // El promedio peruano es una cifra poblacional absoluta (ELANS 78.6–79.8 g/día),
-  // no una tasa g/kg escalada por el peso del usuario.
-  expect(intakeForPattern('average')).toBe(79);
-  expect(intakeForPattern('low')).toBe(60);
-  expect(intakeForPattern('conscious')).toBe(100);
-  // no depende del peso: el mismo patrón siempre da el mismo número
-  expect(intakeForPattern('average')).toBe(intakeForPattern('average'));
-  // custom no tiene valor derivado
-  expect(intakeForPattern('custom')).toBeNull();
-});
-
 test('T1.4: cada rama de cita es alcanzable', () => {
   // adulto mayor con piso aplicado → newman
   expect(selectCitation({ coef: 1.2, goal: 'recomp', age: 'over65', coefFloorApplied: true })).toBe(CITATIONS.newman);
@@ -120,73 +106,62 @@ test('T1.4: cada rama de cita es alcanzable', () => {
   expect(selectCitation({ coef: 1.2, goal: 'maintain', age: 'under65', coefFloorApplied: false })).toBe(CITATIONS.patrick);
 });
 
-test('buildMealPlan: 1 shake hasta 100g, 2 shakes por encima', () => {
-  const plan1 = buildMealPlan({ grams: 90 });
-  const shakes1 = plan1.meals.flatMap(m => m.items).filter(i => i.isShake);
-  expect(shakes1).toHaveLength(1);
+// ── explainProtein: el "cómo llegamos a este número" del resultado ──────────
 
-  const plan2 = buildMealPlan({ grams: 140 });
-  const shakes2 = plan2.meals.flatMap(m => m.items).filter(i => i.isShake);
-  expect(shakes2).toHaveLength(2);
-  expect(plan2.meals.some(m => m.name === 'Post-entreno')).toBe(true);
+const form = { ...base, age_range: '25-34' };
+
+test('explainProtein: la fórmula visible reproduce exactamente el resultado', () => {
+  const f = { ...form, goal: 'muscle', weight: 75, target: 78, training: 'strength_high' };
+  const e = explainProtein(computeProtein(f), f);
+  expect(e.formula).toBe('78 kg × 1.8 g/kg = 140 g');
 });
 
-test('buildMealPlan: el total de gramos cubre aproximadamente la meta', () => {
-  const grams = 140;
-  const plan = buildMealPlan({ grams });
-  expect(plan.total.grams).toBeGreaterThanOrEqual(grams - 5);
-  expect(plan.total.kcal).toBeGreaterThan(0);
+test('explainProtein: reparte la meta en 3 comidas redondeadas a 5 g', () => {
+  const f = { ...form, goal: 'muscle', weight: 75, target: 78, training: 'strength_high' }; // 140 g
+  expect(explainProtein(computeProtein(f), f).perMeal).toBe(45); // 140/3 = 46.7 → 45
 });
 
-test('buildMealPlan: mínimos de comida se respetan con metas bajas', () => {
-  const plan = buildMealPlan({ grams: 40 });
-  const food = plan.meals.flatMap(m => m.items).filter(i => !i.isShake);
-  for (const item of food) {
-    expect(item.grams).toBeGreaterThanOrEqual(5);
-  }
+test('explainProtein: cada paso del coeficiente cita una fuente existente', () => {
+  const f = { ...form, goal: 'recomp', training: 'none', age: 'over65', age_range: '65+' };
+  const e = explainProtein(computeProtein(f), f);
+  expect(e.steps.map(s => s.id)).toEqual(['weight', 'goal', 'training', 'age']);
+  e.steps.forEach(s => expect(Object.values(CITATIONS)).toContain(s.cite));
+  expect(e.steps.find(s => s.id === 'age').cite).toBe(CITATIONS.newman);
 });
 
-test('computeCalories: Mifflin-St Jeor + factor de actividad + objetivo', () => {
-  const cal = computeCalories({
-    weight: 75, height: 175, gender: 'male', age_range: '25-34',
-    activity: 'moderate', training: 'strength_high', goal: 'muscle',
-  });
-  // TMB = 10*75 + 6.25*175 − 5*30 + 5 = 1698.75 → 1699
-  expect(cal.tmb).toBe(1699);
-  // factor = 1.375 (moderate) + 0.175 (fuerza 3+) = 1.55
-  expect(cal.activityFactor).toBe(1.55);
-  expect(cal.get).toBe(Math.round(1699 * 1.55)); // 2633
-  // kcal = GET × 1.08 (superávit magro), redondeado a la decena
-  expect(cal.kcal).toBe(Math.round((2633 * 1.08) / 10) * 10); // 2840
-  // 'other' usa la constante intermedia; sigue dando un número válido
-  expect(computeCalories({ weight: 60, height: 165, gender: 'other', age_range: '35-44', activity: 'sedentary', training: 'none', goal: 'lose' }).kcal).toBeGreaterThan(0);
+test('explainProtein: sin ajuste de entrenamiento ni piso de edad no hay pasos de más', () => {
+  const f = { ...form, goal: 'maintain', training: 'strength_some' };
+  expect(explainProtein(computeProtein(f), f).steps.map(s => s.id)).toEqual(['weight', 'goal']);
 });
 
-test('buildCoachPrompt: llena el bloque de datos y los placeholders del prompt', () => {
-  const formData = {
-    goal: 'muscle', weight: 75, target: 78, height: 175, age_range: '25-34',
-    gender: 'male', training: 'strength_high', activity: 'moderate',
+test('explainProtein: la fuente del objetivo depende del objetivo', () => {
+  const cite = goal => {
+    const f = { ...form, goal };
+    return explainProtein(computeProtein(f), f).steps.find(s => s.id === 'goal').cite;
   };
-  const result = computeProtein({ ...formData, currentIntake: 79 });
-  const plan = buildMealPlan({ grams: result.grams });
-  const cal = computeCalories(formData);
-  const prompt = buildCoachPrompt({ result, formData, plan });
+  expect(cite('muscle')).toBe(CITATIONS.morton);
+  expect(cite('recomp')).toBe(CITATIONS.wycherley);
+  expect(cite('lose')).toBe(CITATIONS.wycherley);
+  expect(cite('maintain')).toBe(CITATIONS.phillips);
+});
 
-  // Bloque de datos inyectado con la data real
-  expect(prompt).toContain('DATOS DE LA CALCULADORA VAGGO');
-  expect(prompt).toContain('ganar masa muscular');
-  expect(prompt).toContain('Altura: 175 cm');
-  expect(prompt).toContain(`${result.grams} g/día`);
-  expect(prompt).toContain(`${cal.kcal} kcal/día`);
-  expect(prompt).toContain(`brecha de ${result.gap} g/día`);
+test('explainProtein: sources lista cada fuente usada una sola vez', () => {
+  const f = { ...form, goal: 'muscle', training: 'strength_high' };
+  const e = explainProtein(computeProtein(f), f);
+  expect(new Set(e.sources).size).toBe(e.sources.length);
+  e.steps.forEach(s => expect(e.sources).toContain(s.cite));
+});
 
-  // Placeholders del Beat 1 rellenados (nada queda sin resolver)
-  expect(prompt).toContain('meta 78 kg');
-  for (const token of ['{DATOS_CALCULADORA}', '{edad}', '{sexo}', '{peso}', '{peso_objetivo}', '{kcal}', '{proteína}']) {
-    expect(prompt).not.toContain(token);
-  }
-  // El cuerpo del prompt (plantilla editable) sigue presente
-  expect(prompt).toContain('NUTRICIONISTA ESTRATÉGICO SENIOR');
-  // Los hooks que NO son data del usuario se preservan intactos
-  expect(prompt).toContain('{URL_CIENCIA_VAGGO');
+// ── buildLearnToEatPrompt: prompt "Aprender a comer" con los datos del usuario ──
+
+test('buildLearnToEatPrompt: incluye los datos del usuario y no deja placeholders', () => {
+  const f = { ...form, goal: 'lose', weight: 90, target: 80, training: 'strength_high' };
+  const r = computeProtein(f);
+  const prompt = buildLearnToEatPrompt({ result: r, formData: f });
+  expect(prompt).toContain(`${r.grams} g`);
+  expect(prompt).toContain('90 kg');
+  expect(prompt).toContain('80 kg');
+  expect(prompt).toContain('25-34');
+  expect(prompt).toContain('perder grasa');
+  expect(prompt).not.toMatch(/\{[A-Z_]+\}/);
 });

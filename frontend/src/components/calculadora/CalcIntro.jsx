@@ -1,33 +1,37 @@
 import styles from './Calculadora.module.css';
+import logo from '../../assets/vaggo/logo-green.svg';
+import figure from '../../assets/vaggo/isotipo-green.svg';
+import star from '../../assets/vaggo/star-orange.svg';
 
+// Intro en el lenguaje de las piezas de promo del brandbook: bloque de color pleno,
+// Poppins en mayúsculas y la cápsula delineada como palabra de acento.
 export function CalcIntro({ onStart }) {
   return (
-    <div className={styles.calcStage}>
+    <div className={`${styles.calcStage} ${styles.vgStageSky}`}>
       <div className={`${styles.calcScroll} ${styles.calcIntroScroll}`}>
-        <div className={styles.calcHead}>
-          <span className={styles.calcIntroKicker}>PROTOCOLO SHAKE</span>
-          <h1 className={styles.calcIntroTitle}>
-            ¿Cuánta proteína<br /><span>necesitas realmente?</span>
-          </h1>
+        <div className={styles.vgBrandRow}>
+          <img src={logo} alt="VAGGO" className={styles.vgLogo} />
+          <span className={styles.vgEyebrow}>Calculadora de proteína</span>
         </div>
 
-        {/* T0.4 — hook con el dato real de consumo en Perú (ELANS) */}
-        <div className={styles.calcCard}>
-          <div className={styles.calcIntroHook}>
-            <p className={styles.calcIntroHookText}>
-              El peruano promedio consume <strong>~1.1–1.2 g/kg</strong> de proteína al día:
-              el borde inferior del rango óptimo, sin margen.
-            </p>
-            <p className={styles.calcIntroHookCite}>ELANS — Herrera-Cuenca et al., Nutrients 2023</p>
+        <div className={styles.vgIntroHero}>
+          <h1 className={styles.vgDisplay}>
+            ¿Cuánta proteína necesitas? <span className={styles.vgPill}>sin drama</span>
+          </h1>
+          <div className={styles.vgIntroArt} aria-hidden="true">
+            <img src={star} alt="" className={styles.vgStar} />
+            <img src={figure} alt="" className={styles.vgFigure} />
           </div>
         </div>
 
-        <p className={styles.calcIntroSub}>
-          3 preguntas. Tu requerimiento exacto. Un plan diseñado para tu cuerpo y tu ritmo.
+        <p className={styles.vgLead}>
+          Tu número diario según tu objetivo y tu edad. Con la cuenta y los estudios a la vista.
         </p>
 
+        <p className={styles.vgMeta}>2 pasos · 1 minuto · sin registro</p>
+
         <button type="button" className={styles.calcCta} onClick={onStart}>
-          CALCULAR MI DOSIS <span aria-hidden="true">→</span>
+          Calcular mi número <span aria-hidden="true">→</span>
         </button>
       </div>
     </div>
